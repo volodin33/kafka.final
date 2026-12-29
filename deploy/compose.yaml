@@ -1,0 +1,485 @@
+name: fsp-final
+
+x-kafka-broker: &kafka-broker
+  image: &kafka-image apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
+  restart: unless-stopped
+  mem_limit: 512m
+  command: ["/bin/bash", "/scripts/start-kafka-broker.sh"]
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "127.0.0.1:9092", "--command-config", "/run/client-configs/admin.properties", "--list"]
+    interval: 10s
+    timeout: 20s
+    retries: 18
+    start_period: 45s
+
+x-kafka-main-env: &kafka-main-env
+  CLUSTER_ID: ${KAFKA_CLUSTER_ID_MAIN:-PnCgna53R8KzXb77PXcWxA}
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-main-1:9093,2@kafka-main-2:9093,3@kafka-main-3:9093
+  KAFKA_DEFAULT_REPLICATION_FACTOR: "3"
+  KAFKA_MIN_INSYNC_REPLICAS: "2"
+  KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+
+x-marketplace: &marketplace
+  Marketplace__Main: kafka-main-1:9092,kafka-main-2:9092,kafka-main-3:9092
+  Marketplace__Host: postgres
+  Marketplace__Port: "5432"
+  Marketplace__Database: ${POSTGRES_DB:-marketplace}
+  Marketplace__Username: ${POSTGRES_USER:-marketplace}
+
+services:
+  kafka-main-1:
+    <<: *kafka-broker
+    ports:
+      - "127.0.0.1:19094:19094"
+    environment:
+      <<: *kafka-main-env
+      KAFKA_NODE_ID: "1"
+      KAFKA_EXTERNAL_PORT: "19094"
+      KAFKA_INTERNAL_HOST: kafka-main-1
+    volumes:
+      - kafka-main-1-data:/var/lib/kafka/data
+      - ./scripts/start-kafka-broker.sh:/scripts/start-kafka-broker.sh:ro
+      - ./.secrets/clients:/run/client-configs:ro
+    secrets:
+      - source: kafka_keystore_main_1
+        target: kafka_keystore
+      - kafka_keystore_password
+      - kafka_truststore
+      - broker_password
+      - source: main_scram_bootstrap
+        target: kafka_scram_bootstrap
+    networks: [main, monitoring]
+
+  kafka-main-2:
+    <<: *kafka-broker
+    ports:
+      - "127.0.0.1:19095:19095"
+    environment:
+      <<: *kafka-main-env
+      KAFKA_NODE_ID: "2"
+      KAFKA_EXTERNAL_PORT: "19095"
+      KAFKA_INTERNAL_HOST: kafka-main-2
+    volumes:
+      - kafka-main-2-data:/var/lib/kafka/data
+      - ./scripts/start-kafka-broker.sh:/scripts/start-kafka-broker.sh:ro
+      - ./.secrets/clients:/run/client-configs:ro
+    secrets:
+      - source: kafka_keystore_main_2
+        target: kafka_keystore
+      - kafka_keystore_password
+      - kafka_truststore
+      - broker_password
+      - source: main_scram_bootstrap
+        target: kafka_scram_bootstrap
+    networks: [main, monitoring]
+
+  kafka-main-3:
+    <<: *kafka-broker
+    ports:
+      - "127.0.0.1:19096:19096"
+    environment:
+      <<: *kafka-main-env
+      KAFKA_NODE_ID: "3"
+      KAFKA_EXTERNAL_PORT: "19096"
+      KAFKA_INTERNAL_HOST: kafka-main-3
+    volumes:
+      - kafka-main-3-data:/var/lib/kafka/data
+      - ./scripts/start-kafka-broker.sh:/scripts/start-kafka-broker.sh:ro
+      - ./.secrets/clients:/run/client-configs:ro
+    secrets:
+      - source: kafka_keystore_main_3
+        target: kafka_keystore
+      - kafka_keystore_password
+      - kafka_truststore
+      - broker_password
+      - source: main_scram_bootstrap
+        target: kafka_scram_bootstrap
+    networks: [main, monitoring]
+
+  kafka-secondary:
+    <<: *kafka-broker
+    ports:
+      - "127.0.0.1:19194:19194"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_EXTERNAL_PORT: "19194"
+      KAFKA_INTERNAL_HOST: kafka-secondary
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID_SECONDARY:-W_wb8QH2QPSBHKWfrCUBlg}
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-secondary:9093
+      KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+    volumes:
+      - kafka-secondary-data:/var/lib/kafka/data
+      - ./scripts/start-kafka-broker.sh:/scripts/start-kafka-broker.sh:ro
+      - ./.secrets/clients:/run/client-configs:ro
+    secrets:
+      - source: kafka_keystore_secondary
+        target: kafka_keystore
+      - kafka_keystore_password
+      - kafka_truststore
+      - broker_password
+      - source: secondary_scram_bootstrap
+        target: kafka_scram_bootstrap
+    networks: [secondary, monitoring]
+
+  kafka-main-init:
+    image: *kafka-image
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms64m -Xmx192m
+    depends_on:
+      kafka-main-1:
+        condition: service_healthy
+      kafka-main-2:
+        condition: service_healthy
+      kafka-main-3:
+        condition: service_healthy
+    volumes:
+      - ./scripts/init-kafka-main.sh:/scripts/init.sh:ro
+      - ./scripts/init-kafka-common.sh:/scripts/init-kafka-common.sh:ro
+      - ./.secrets/clients:/run/client-configs:ro
+    secrets: [kafka_truststore]
+    command: ["/bin/bash", "/scripts/init.sh"]
+    networks: [main]
+
+  kafka-secondary-init:
+    image: *kafka-image
+    restart: "no"
+    mem_limit: 512m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms64m -Xmx192m
+    depends_on:
+      kafka-secondary:
+        condition: service_healthy
+    volumes:
+      - ./scripts/init-kafka-secondary.sh:/scripts/init.sh:ro
+      - ./scripts/init-kafka-common.sh:/scripts/init-kafka-common.sh:ro
+      - ./.secrets/clients:/run/client-configs:ro
+    secrets: [kafka_truststore]
+    command: ["/bin/bash", "/scripts/init.sh"]
+    networks: [secondary]
+
+  mirror-maker-2:
+    image: *kafka-image
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+    depends_on:
+      kafka-main-init:
+        condition: service_completed_successfully
+      kafka-secondary-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./mirror-maker2/mm2.properties:/etc/mirror-maker2/mm2.properties:ro
+      - ./scripts/start-mirrormaker2.sh:/scripts/start-mirrormaker2.sh:ro
+    secrets: [mirror_password, kafka_truststore]
+    entrypoint: ["/bin/bash", "/scripts/start-mirrormaker2.sh"]
+    networks: [main, secondary]
+    stop_grace_period: 20s
+
+  kafka-verify:
+    image: *kafka-image
+    restart: "no"
+    mem_limit: 512m
+    profiles: ["tools"]
+    environment:
+      KAFKA_HEAP_OPTS: -Xms64m -Xmx192m
+    volumes:
+      - ./.secrets/clients:/run/client-configs:ro
+      - ./scripts:/scripts:ro
+    secrets: [kafka_truststore]
+    entrypoint: ["/bin/bash", "-c", "sleep infinity"]
+    networks: [main, secondary]
+    stop_grace_period: 5s
+
+  postgres:
+    image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+    restart: unless-stopped
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-marketplace}
+      POSTGRES_USER: ${POSTGRES_USER:-marketplace}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --data-checksums
+    secrets: [postgres_password]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$(cat /run/secrets/postgres_password)\" psql --host postgres --username \"$${POSTGRES_USER}\" --dbname \"$${POSTGRES_DB}\" --tuples-only --command \"SELECT 1\" | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    stop_grace_period: 30s
+
+  postgres-init:
+    image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+    restart: "no"
+    mem_limit: 128m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-marketplace}
+      POSTGRES_USER: ${POSTGRES_USER:-marketplace}
+    secrets: [postgres_password]
+    volumes:
+      - ./postgres/001-schema.sql:/scripts/001-schema.sql:ro
+      - ./scripts/init-postgres.sh:/scripts/init-postgres.sh:ro
+    command: ["/bin/sh", "/scripts/init-postgres.sh"]
+    networks: [storage]
+
+  namenode:
+    image: apache/hadoop:3.3.6@sha256:62a22627f35a1bbf29c721192c02fe311c93749cc43d51df01792b2ac40ff144
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      ENSURE_NAMENODE_DIR: /data/namenode
+      ENSURE_NAMENODE_CLUSTERID: fsp-final
+      HADOOP_HEAPSIZE_MAX: "256"
+    command: ["hdfs", "namenode"]
+    volumes:
+      - namenode-data:/data
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks: [analytics]
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfsadmin -fs hdfs://namenode:9000 -safemode get | grep -q OFF"]
+      interval: 5s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
+    stop_grace_period: 30s
+
+  datanode:
+    image: apache/hadoop:3.3.6@sha256:62a22627f35a1bbf29c721192c02fe311c93749cc43d51df01792b2ac40ff144
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      namenode:
+        condition: service_started
+    environment:
+      HADOOP_HEAPSIZE_MAX: "256"
+    command: ["hdfs", "datanode"]
+    volumes:
+      - datanode-data:/data
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks: [analytics]
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfsadmin -fs hdfs://namenode:9000 -report | grep -q 'Live datanodes (1):'"]
+      interval: 5s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
+    stop_grace_period: 30s
+
+  hdfs-init:
+    image: apache/hadoop:3.3.6@sha256:62a22627f35a1bbf29c721192c02fe311c93749cc43d51df01792b2ac40ff144
+    restart: "no"
+    mem_limit: 256m
+    depends_on:
+      namenode:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+    volumes:
+      - ./scripts/init-hdfs.sh:/scripts/init.sh:ro
+    entrypoint: ["/bin/bash", "/scripts/init.sh"]
+    networks: [analytics]
+
+  filter-worker:
+    image: ${COMPOSE_PROJECT_NAME}-filter-worker:1.0
+    build:
+      context: ../src
+      args:
+        PROJECT: Marketplace.FilterWorker
+    command: ["Marketplace.FilterWorker.dll"]
+    stop_grace_period: 30s
+    environment:
+      Marketplace__Main: kafka-main-1:9092,kafka-main-2:9092,kafka-main-3:9092
+    volumes:
+      - ./.secrets/tls/ca.crt:/app/deploy/.secrets/tls/ca.crt:ro
+      - ./.secrets/passwords/filter:/app/deploy/.secrets/passwords/filter:ro
+    restart: unless-stopped
+    mem_limit: 256m
+    profiles: [applications]
+    depends_on:
+      kafka-main-init:
+        condition: service_completed_successfully
+    networks: [main]
+
+  cli:
+    image: ${COMPOSE_PROJECT_NAME}-cli:1.0
+    build:
+      context: ../src
+      args:
+        PROJECT: Marketplace.Cli
+    profiles: [applications]
+    entrypoint: ["dotnet", "Marketplace.Cli.dll"]
+    environment: *marketplace
+    volumes:
+      - ../data:/app/data:ro
+      - ./.secrets/tls/ca.crt:/app/deploy/.secrets/tls/ca.crt:ro
+      - ./.secrets/passwords/shop:/app/deploy/.secrets/passwords/shop:ro
+      - ./.secrets/passwords/banlist:/app/deploy/.secrets/passwords/banlist:ro
+      - ./.secrets/passwords/client:/app/deploy/.secrets/passwords/client:ro
+      - ./.secrets/postgres_password:/app/deploy/.secrets/postgres_password:ro
+    networks: [main, storage]
+
+  storage-worker:
+    image: ${COMPOSE_PROJECT_NAME}-storage-worker:1.0
+    build:
+      context: ../src
+      args:
+        PROJECT: Marketplace.StorageWorker
+    command: ["Marketplace.StorageWorker.dll"]
+    stop_grace_period: 30s
+    environment:
+      <<: *marketplace
+      Marketplace__Secondary: kafka-secondary:9092
+    restart: unless-stopped
+    mem_limit: 256m
+    profiles: [applications]
+    depends_on:
+      kafka-main-init:
+        condition: service_completed_successfully
+      kafka-secondary-init:
+        condition: service_completed_successfully
+      postgres-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./.secrets/tls/ca.crt:/app/deploy/.secrets/tls/ca.crt:ro
+      - ./.secrets/passwords/storage-products:/app/deploy/.secrets/passwords/storage-products:ro
+      - ./.secrets/passwords/storage-recommendations:/app/deploy/.secrets/passwords/storage-recommendations:ro
+      - ./.secrets/postgres_password:/app/deploy/.secrets/postgres_password:ro
+    networks: [main, secondary, storage]
+
+  spark-batch:
+    image: spark:3.5.1-scala2.12-java11-ubuntu@sha256:a6f79f0daa5dc41a5e5b3f619442c8e10f6628da76303b1b01ff7ace526308d0
+    mem_limit: 2g
+    profiles: [analytics]
+    restart: "no"
+    working_dir: /opt/spark/work-dir
+    entrypoint:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - local[2]
+      - --driver-memory
+      - 1g
+      - --class
+      - marketplace.analytics.AnalyticsBatch
+      - --conf
+      - spark.sql.session.timeZone=UTC
+      - /opt/spark/jobs/marketplace-analytics.jar
+    command: []
+    environment:
+      HOME: /tmp
+      HADOOP_CONF_DIR: /etc/hadoop/conf
+      HDFS_URI: hdfs://namenode:9000
+      KAFKA_SECONDARY_BOOTSTRAP: kafka-secondary:9092
+      KAFKA_PROPERTIES_FILE: /run/client-configs/spark.properties
+    volumes:
+      - ../analytics/Marketplace.Analytics/target/marketplace-analytics.jar:/opt/spark/jobs/marketplace-analytics.jar:ro
+      - ./hadoop/core-site.xml:/etc/hadoop/conf/core-site.xml:ro
+      - ./.secrets/clients/spark.properties:/run/client-configs/spark.properties:ro
+    secrets:
+      - kafka_truststore
+    depends_on:
+      namenode:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+      kafka-secondary-init:
+        condition: service_completed_successfully
+      hdfs-init:
+        condition: service_completed_successfully
+    networks: [secondary, analytics]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1@sha256:2659f4c2ebb718e7695cb9b25ffa7d6be64db013daba13e05c875451cf51b0d3
+    restart: unless-stopped
+    mem_limit: 512m
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks: [monitoring]
+
+  grafana:
+    image: grafana/grafana:11.3.0@sha256:a0f881232a6fb71a0554a47d0fe2203b6888fe77f4cefb7ea62bed7eb54e13c3
+    restart: unless-stopped
+    mem_limit: 256m
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:13000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks: [monitoring]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0@sha256:e13b6ed5cb929eeaee733479dce55e10eb3bc2e9c4586c705a4e8da41e5eacf5
+    restart: unless-stopped
+    mem_limit: 128m
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:19093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    networks: [monitoring]
+
+networks:
+  main:
+    driver: bridge
+  secondary:
+    driver: bridge
+  storage:
+    driver: bridge
+  analytics:
+    driver: bridge
+  monitoring:
+    driver: bridge
+
+volumes:
+  kafka-main-1-data:
+  kafka-main-2-data:
+  kafka-main-3-data:
+  kafka-secondary-data:
+  postgres-data:
+  namenode-data:
+  datanode-data:
+  prometheus-data:
+  grafana-data:
+
+secrets:
+  postgres_password:
+    file: ./.secrets/postgres_password
+  kafka_keystore_password:
+    file: ./.secrets/tls/keystore_password
+  kafka_truststore:
+    file: ./.secrets/tls/ca.crt
+  kafka_keystore_main_1:
+    file: ./.secrets/tls/keystore-kafka-main-1.p12
+  kafka_keystore_main_2:
+    file: ./.secrets/tls/keystore-kafka-main-2.p12
+  kafka_keystore_main_3:
+    file: ./.secrets/tls/keystore-kafka-main-3.p12
+  kafka_keystore_secondary:
+    file: ./.secrets/tls/keystore-kafka-secondary.p12
+  broker_password:
+    file: ./.secrets/passwords/broker
+  mirror_password:
+    file: ./.secrets/passwords/mirror
+  main_scram_bootstrap:
+    file: ./.secrets/kafka/main-scram-bootstrap
+  secondary_scram_bootstrap:
+    file: ./.secrets/kafka/secondary-scram-bootstrap

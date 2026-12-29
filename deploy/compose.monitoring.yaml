@@ -1,0 +1,56 @@
+x-kafka-jmx: &kafka-jmx
+  image: ${COMPOSE_PROJECT_NAME:-fsp-final}-kafka-jmx:1.7.0
+  command: ["/bin/bash", "/monitoring/start-kafka-with-jmx.sh"]
+  volumes:
+    - ./monitoring/start-kafka-with-jmx.sh:/monitoring/start-kafka-with-jmx.sh:ro
+    - ./monitoring/jmx-exporter/kafka.yml:/etc/jmx-exporter/kafka.yml:ro
+
+services:
+  kafka-main-1:
+    <<: *kafka-jmx
+    build:
+      context: ./monitoring/jmx-exporter
+
+  kafka-main-2:
+    <<: *kafka-jmx
+
+  kafka-main-3:
+    <<: *kafka-jmx
+
+  kafka-secondary:
+    <<: *kafka-jmx
+
+  prometheus:
+    volumes:
+      - ./monitoring/rules:/etc/prometheus/rules:ro
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  grafana:
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+  alertmanager:
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9093/-/healthy"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
