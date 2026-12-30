@@ -31,7 +31,8 @@ check_stack() {
 wait_for() {
   local limit=$1 state=$2 start=$SECONDS result
   while (( SECONDS - start <= limit )); do
-    if result=$(python -X utf8 scripts/monitoring.py "$state" "$broker:9404" "$prom" "$am" "$grafana" 2>&1); then
+    if result=$(python -X utf8 scripts/monitoring.py "$state" "$broker:9404" "$prom" "$am" "$grafana" 2>&1) &&
+       delivered "$state"; then
       (( SECONDS - start <= limit )) || break
       echo "PASS $state ($((SECONDS - start))s)"
       return 0
@@ -39,6 +40,14 @@ wait_for() {
     sleep 2
   done
   fail "$state not confirmed within ${limit}s ${result:-}"
+}
+
+delivered() {
+  case "$1" in
+    firing|resolved)
+      "${compose[@]}" logs --since "$since" --no-log-prefix webhook 2>&1 |
+        grep -Fx "KafkaBrokerDown $broker:9404 $1" ;;
+  esac
 }
 
 restore() {
@@ -50,9 +59,11 @@ restore() {
 check_stack
 trap restore EXIT
 trap 'exit 1' INT TERM HUP
+since=$(date -u +%FT%TZ)
 docker stop "$id" >/dev/null
 wait_for 60 down
 wait_for 90 firing
+since=$(date -u +%FT%TZ)
 docker start "$id" >/dev/null
 trap - EXIT
 wait_for 90 up

@@ -1,8 +1,11 @@
 route:
-  receiver: local-only
+  receiver: webhook
   group_wait: 5s
   group_interval: 30s
   repeat_interval: 5m
 
 receivers:
-  - name: local-only
+  - name: webhook
+    webhook_configs:
+      - url: http://webhook:8080/
+        send_resolved: true

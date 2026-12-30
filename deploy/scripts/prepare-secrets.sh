@@ -13,13 +13,16 @@ fi
 umask 077
 mkdir -p "$secrets_dir/tls" "$secrets_dir/passwords" "$secrets_dir/clients" "$secrets_dir/kafka"
 cd "$secrets_dir"
+# Only the owner can traverse .secrets. Containers mount individual files or clients/.
+chmod 700 .
+chmod 755 clients
 
 create_password() {
   local file="$1"
   if [[ ! -s "$file" ]]; then
     openssl rand -hex 32 | tr -d '\r\n' > "$file"
   fi
-  chmod 600 "$file"
+  chmod 644 "$file"
 }
 
 write_bootstrap() {
@@ -37,7 +40,7 @@ write_bootstrap() {
     done > "$file.tmp"
     mv "$file.tmp" "$file"
   fi
-  chmod 600 "$file"
+  chmod 644 "$file"
 }
 
 create_password postgres_password
@@ -76,7 +79,7 @@ EOF
       -out "$p12" -passout "pass:$keystore_password" 2>/dev/null
     rm -f "tls/key-$broker.pem" "tls/$broker.csr" "tls/$broker.ext"
   fi
-  chmod 600 "$p12"
+  chmod 644 "$p12"
 done
 
 for user in admin broker shop client banlist filter storage-products storage-recommendations mirror spark; do
@@ -89,10 +92,9 @@ sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule require
 ssl.truststore.location=/run/secrets/kafka_truststore
 ssl.truststore.type=PEM
 ssl.endpoint.identification.algorithm=https
-default.api.timeout.ms=15000
 request.timeout.ms=12000
 EOF
-  chmod 600 "clients/$user.properties"
+  chmod 644 "clients/$user.properties"
 done
 
 write_bootstrap main admin broker shop client banlist filter storage-products mirror

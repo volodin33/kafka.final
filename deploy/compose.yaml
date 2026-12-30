@@ -297,17 +297,11 @@ services:
 
   filter-worker:
     image: ${COMPOSE_PROJECT_NAME}-filter-worker:1.0
-    build:
-      context: ../src
-      args:
-        PROJECT: Marketplace.FilterWorker
-    command: ["Marketplace.FilterWorker.dll"]
+    build: ../src/Marketplace.FilterWorker
     stop_grace_period: 30s
-    environment:
-      Marketplace__Main: kafka-main-1:9092,kafka-main-2:9092,kafka-main-3:9092
     volumes:
-      - ./.secrets/tls/ca.crt:/app/deploy/.secrets/tls/ca.crt:ro
-      - ./.secrets/passwords/filter:/app/deploy/.secrets/passwords/filter:ro
+      - ./.secrets/clients/filter.properties:/run/filter.properties:ro
+    secrets: [kafka_truststore]
     restart: unless-stopped
     mem_limit: 256m
     profiles: [applications]
@@ -426,7 +420,16 @@ services:
       - grafana-data:/var/lib/grafana
     networks: [monitoring]
 
+  webhook:
+    image: python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+    profiles: [monitoring]
+    command: ["python", "/webhook.py"]
+    volumes:
+      - ./monitoring/webhook.py:/webhook.py:ro
+    networks: [monitoring]
+
   alertmanager:
+    depends_on: [webhook]
     image: prom/alertmanager:v0.27.0@sha256:e13b6ed5cb929eeaee733479dce55e10eb3bc2e9c4586c705a4e8da41e5eacf5
     restart: unless-stopped
     mem_limit: 128m
