@@ -1,0 +1,28 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+scrape_configs:
+  - job_name: fsp-final-kafka
+    scrape_interval: 15s
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - kafka-main-1:9404
+          - kafka-main-2:9404
+          - kafka-main-3:9404
+        labels:
+          cluster: main
+      - targets:
+          - kafka-secondary:9404
+        labels:
+          cluster: secondary

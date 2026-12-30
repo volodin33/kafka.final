@@ -1,0 +1,25 @@
+# All clients run inside the test project. Space out JVM probes on a shared host.
+x-probe: &probe
+  interval: 60s
+  start_interval: 10s
+  timeout: 50s
+
+services:
+  kafka-main-1:
+    ports: !reset []
+    healthcheck: *probe
+  kafka-main-2:
+    ports: !reset []
+    healthcheck: *probe
+  kafka-main-3:
+    ports: !reset []
+    healthcheck: *probe
+  kafka-secondary:
+    ports: !reset []
+    healthcheck: *probe
+  namenode:
+    healthcheck: *probe
+  datanode:
+    healthcheck: *probe
+  postgres:
+    ports: !reset []

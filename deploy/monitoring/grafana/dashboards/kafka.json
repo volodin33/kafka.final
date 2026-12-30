@@ -1,0 +1,105 @@
+{
+  "uid": "fsp-final-kafka",
+  "title": "FSP Final — Kafka brokers",
+  "tags": ["kafka", "fsp-final"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "15s",
+  "time": {"from": "now-1h", "to": "now"},
+  "templating": {"list": []},
+  "annotations": {"list": []},
+  "panels": [
+    {
+      "id": 1,
+      "title": "Broker target availability (up)",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "DOWN", "color": "red"}, "1": {"text": "UP", "color": "green"}}}
+          ],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}
+        },
+        "overrides": []
+      },
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "background", "graphMode": "none"},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "up{job=\"fsp-final-kafka\"}", "legendFormat": "{{instance}}", "instant": true}
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Incoming messages (msg/s)",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "rate(kafka_server_brokertopicmetrics_messagesin_total{job=\"fsp-final-kafka\", topic=\"\"}[5m])", "legendFormat": "{{instance}}"}
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Bytes in / out rate (B/s)",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "fieldConfig": {"defaults": {"unit": "Bps"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "rate(kafka_server_brokertopicmetrics_bytesin_total{job=\"fsp-final-kafka\", topic=\"\"}[5m])", "legendFormat": "in {{instance}}"},
+        {"refId": "B", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "rate(kafka_server_brokertopicmetrics_bytesout_total{job=\"fsp-final-kafka\", topic=\"\"}[5m])", "legendFormat": "out {{instance}}"}
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Under-replicated partitions",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 16},
+      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "kafka_server_replicamanager_underreplicatedpartitions{job=\"fsp-final-kafka\"}", "legendFormat": "{{instance}}"}
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Offline partitions",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 16},
+      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "background"},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "max by (cluster) (kafka_controller_kafkacontroller_offlinepartitionscount{job=\"fsp-final-kafka\"})", "legendFormat": "{{cluster}} offline", "instant": true}
+      ]
+    },
+    {
+      "id": 6,
+      "title": "ISR state (in-sync replicas / under min ISR)",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 16},
+      "description": "Sum of in-sync replicas across online partition leaders and partitions below min.insync.replicas.",
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (cluster) (kafka_cluster_partition_insyncreplicascount{job=\"fsp-final-kafka\"})", "legendFormat": "{{cluster}} in-sync replicas"},
+        {"refId": "B", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (cluster) (kafka_server_replicamanager_underminisrpartitioncount{job=\"fsp-final-kafka\"})", "legendFormat": "{{cluster}} under min ISR"}
+      ]
+    },
+    {
+      "id": 7,
+      "title": "ISR shrink / expand rate (ops/s)",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 24},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "rate(kafka_server_replicamanager_isrshrinks_total{job=\"fsp-final-kafka\"}[5m])", "legendFormat": "shrinks {{instance}}"},
+        {"refId": "B", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "rate(kafka_server_replicamanager_isrexpands_total{job=\"fsp-final-kafka\"}[5m])", "legendFormat": "expands {{instance}}"}
+      ]
+    }
+  ]
+}

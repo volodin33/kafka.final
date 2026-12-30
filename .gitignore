@@ -1,0 +1,7 @@
+.env
+.secrets/
+**/.env
+**/.secrets/
+bin/
+obj/
+TestResults/

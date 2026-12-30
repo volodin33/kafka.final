@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Marketplace.Contracts/Marketplace.Contracts.csproj" />
+    <Project Path="src/Marketplace.Cli/Marketplace.Cli.csproj" />
+    <Project Path="src/Marketplace.StorageWorker/Marketplace.StorageWorker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Marketplace.Tests/Marketplace.Tests.csproj" />
+  </Folder>
+</Solution>
